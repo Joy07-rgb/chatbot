@@ -45,6 +45,14 @@ class Tests(unittest.TestCase):
         f(None,staff,{"save":s}); self.assertIn("4 PM",agent.answer("When does the gym open?",[],None)["text"])
         f(None,staff,{"save":dict(s,en="The gymnasium opens at 5 PM.")}); self.assertEqual(db.one("SELECT count(*) n FROM kb WHERE category='Helpdesk'")["n"],1)
         self.assertIn("5 PM",agent.answer("gym opening time",[],None)["text"]); db.run("DELETE FROM kb WHERE category='Helpdesk'")
+    def test_pin_and_delete_chat(self):
+        import app
+        r = app.ROUTES if hasattr(app,"ROUTES") else app.R; g = lambda n: r[n] if callable(r[n]) else next(x for x in r[n] if callable(x)); me, other = {"id":9001}, {"id":9002}
+        for i, c in enumerate(("p"*32,"q"*32)): db.run("INSERT INTO chats(conv,user_id,role,text,created) VALUES(?,9001,'user',?,?)", c, "chat "+c[0], 100+i)
+        order = lambda: [x["conv"][0] for x in g("history")(None,me,{})["chats"]]
+        self.assertEqual(order(),["q","p"]); g("chat/pin")(None,me,{"conv":"p"*32,"pin":True}); self.assertEqual(order(),["p","q"])
+        for n in ("chat/pin","chat/delete"): self.assertRaises(Exception,g(n),None,other,{"conv":"p"*32}) # nobody can touch another student's chat
+        g("chat/pin")(None,me,{"conv":"p"*32}); self.assertEqual(order(),["q","p"]); g("chat/delete")(None,me,{"conv":"q"*32}); self.assertEqual(order(),["p"]); g("chat/delete")(None,me,{"conv":"p"*32})
     def test_campus_data(self):
         import campus
         self.assertEqual([db.one("SELECT count(*) n FROM "+t)["n"] for t in ("teachers","batches","routine","courses","exams")],[23,8,143,71,41])

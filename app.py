@@ -103,7 +103,19 @@ def filler(h,u,b):
 def rate(h,u,b):
     db.run("UPDATE chats SET rating=? WHERE id=? AND conv=? AND role='assistant'", 1 if b.get("up") else -1, b.get("id"), str(b.get("conv"))); return {}
 @route("history","student")
-def history(h,u,b): return {"chats":db.rows("SELECT conv,min(id) i,max(created) at,(SELECT text FROM chats c2 WHERE c2.conv=c.conv ORDER BY id LIMIT 1) title FROM chats c WHERE user_id=? GROUP BY conv ORDER BY at DESC LIMIT 30", u["id"])}
+def history(h,u,b): return {"chats":db.rows("SELECT conv,min(id) i,max(created) at,max(coalesce(pinned,0)) pinned,(SELECT text FROM chats c2 WHERE c2.conv=c.conv ORDER BY id LIMIT 1) title FROM chats c WHERE user_id=? GROUP BY conv ORDER BY pinned DESC, at DESC LIMIT 30", u["id"])}
+@route("chat/pin","student")
+def chat_pin(h,u,b):
+    """Keep one of the student's own chats at the top of the list, or let it go."""
+    conv = str(b.get("conv",""))
+    if not db.one("SELECT 1 x FROM chats WHERE conv=? AND user_id=?", conv, u["id"]): raise Err("No such chat.",404)
+    db.run("UPDATE chats SET pinned=? WHERE conv=? AND user_id=?", 1 if b.get("pin") else 0, conv, u["id"]); return {}
+@route("chat/delete","student")
+def chat_delete(h,u,b):
+    """Remove one of the student's own chats for good. Tickets and submitted requests stay."""
+    conv = str(b.get("conv",""))
+    if not db.one("SELECT 1 x FROM chats WHERE conv=? AND user_id=?", conv, u["id"]): raise Err("No such chat.",404)
+    db.run("DELETE FROM chats WHERE conv=? AND user_id=?", conv, u["id"]); db.run("DELETE FROM drafts WHERE conv=?", conv); return {}
 @route("conversation","student")
 def conversation(h,u,b): return {"messages":db.rows("SELECT id,role,text FROM chats WHERE conv=? AND user_id=? ORDER BY id", str(b.get("conv")), u["id"])}
 @route("ticket/new")

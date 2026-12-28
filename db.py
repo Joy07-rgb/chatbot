@@ -103,6 +103,7 @@ def init():
     with connect() as c: c.execute("PRAGMA journal_mode=WAL"); c.executescript(SCHEMA)
     if "office" not in [r["name"] for r in rows("PRAGMA table_info(tickets)")]: run("ALTER TABLE tickets ADD COLUMN office TEXT DEFAULT ''")
     if "profile" not in [r["name"] for r in rows("PRAGMA table_info(users)")]: run("ALTER TABLE users ADD COLUMN profile TEXT DEFAULT ''")
+    if "pinned" not in [r["name"] for r in rows("PRAGMA table_info(chats)")]: run("ALTER TABLE chats ADD COLUMN pinned INTEGER DEFAULT 0")
     run("UPDATE eval_runs SET status='stopped' WHERE status='running'") if CLEAN else None
     seed(); import campus; campus.init()
 def reset():
