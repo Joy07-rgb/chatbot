@@ -104,7 +104,7 @@ def init():
     if "office" not in [r["name"] for r in rows("PRAGMA table_info(tickets)")]: run("ALTER TABLE tickets ADD COLUMN office TEXT DEFAULT ''")
     if "profile" not in [r["name"] for r in rows("PRAGMA table_info(users)")]: run("ALTER TABLE users ADD COLUMN profile TEXT DEFAULT ''")
     run("UPDATE eval_runs SET status='stopped' WHERE status='running'") if CLEAN else None
-    seed()
+    seed(); import campus; campus.init()
 def reset():
     with connect() as c:
         for t in ["users","sessions","programs","kb","tickets","messages","contact_notes","chats","unanswered","mcp_log","drafts"]: c.execute("DELETE FROM " + t)

@@ -36,6 +36,17 @@ class Client:
 C = "c"*32
 class Tests(unittest.TestCase):
     def setUp(self): db.set_setting("ai_provider","off")
+    def test_campus_data(self):
+        import campus
+        self.assertEqual([db.one("SELECT count(*) n FROM "+t)["n"] for t in ("teachers","batches","routine","courses","exams")],[23,8,143,71,41])
+        for q, want in (("batch 18 class on Monday","CSE 0613-3107 Microprocessor"),("Raka miss class on sunday","21st batch, room 308"),("Who is the head of CSE?","Shamrat"),("how many students in CSE","277"),("22 batch koto jon student","68"),("courses for 23rd batch","21.75 credits"),("21 batch exam","Data Structure"),("CSE teachers list","14"),("operating system lab kobe","Razzak"),("২০ ব্যাচের সোমবারের ক্লাস","room 305")):
+            r = agent.answer(q,[],None); self.assertIn(want,r["text"],q); self.assertTrue(r["sure"],q)
+        for q in ("how many students are there in the university","how many students in EEE","Who is the head of CSE lab 4?","bba teacher list"): self.assertFalse(agent.answer(q,[],None)["sure"],q)
+        self.assertNotIn("Compiler",agent.answer("batch 19 class routine",[],None)["text"])
+        db.run("UPDATE kb SET en='- **Female:** a dormitory inside the KYAMCH compound, capacity 256' WHERE title='Hostels'"); campus.init()
+        for q, want in (("Where is the girls hostel?","parking area"),("ladies hostel kothay","পার্কিং"),("ছাত্রী হোস্টেল কোথায়?","পার্কিং")): self.assertIn(want,agent.answer(q,[],None)["text"],q)
+        self.assertIsNone(campus.lookup("How much is CSE with a 20% waiver?")); self.assertIn("Now: ",__import__("inspect").getsource(agent.answer))
+        self.assertNotRegex(open(os.path.join(db.HERE,"campus_data.py"),encoding="utf-8").read(),r"\d{9,}") # no student IDs or phone numbers
     def test_questions(self):
         for q, want in [("How much is CSE with a 20% waiver?","2,80,000"),("bba tuition fee","2,50,000"),("What GPA do I need for admission?","2.5"),("Where are the hostels?","Jamuna Hall"),("tell me about scholarship","Sirajganj"),("How do I apply?","Tk 300"),("libary membership","KOHA"),("phone number","477923"),("grading system","UGC"),("credit transfer from another university","syllabus"),("সিরাজগঞ্জের শিক্ষার্থীদের কত ছাড়?","১০%"),("হোস্টেল কোথায়?","যমুনা"),("ভর্তির যোগ্যতা কী?","২.৫"),("সিএসই ফি কত","3,50,000"),("vorti hote ki lagbe","আবেদন"),("hostel ta kothay","যমুনা"),("libraryte member hote ki lage","KOHA"),("britti pabo kivabe","১০%"),("cse te porte koto khoroch","3,50,000"),("বিশ্ববিদ্যালয়ের ফোন নম্বর কত?","477923"),("what documents do i need","Attested"),("who founded the university","Amjad"),("hostel fee koto","যমুনা"),("how can you help me","I can help"),("Who are you?","helpdesk bot"),("how are you","doing well"),("আপনি কে?","হেল্পডেস্ক বট"),("Hello","Hello!")]:
             with self.subTest(q): self.assertIn(want, agent.answer(q,[],None)["text"])

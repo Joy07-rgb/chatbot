@@ -1,6 +1,6 @@
 """The chatbot: an MCP client that gives the AI model the helpdesk's tools and facts."""
 import base64, json, os, re, ssl, subprocess, sys, threading, time, urllib.error, urllib.request
-import db, search
+import campus, db, search
 class MCPClient:
     """Starts mcp_server.py and talks to it with MCP over stdio."""
     def __init__(self, role="student"): self.role, self.p, self.n, self.lock = role, None, 0, threading.Lock()
@@ -104,6 +104,7 @@ SYSTEM = """You are {{NAME}}, the AI helpdesk assistant for Khwaja Yunus Ali Uni
 Rules:
 - Follow the LANGUAGE line at the end. Be warm, clear and brief. Use simple markdown: **bold** and "- " lists only.
 - For facts about KYAU use ONLY the knowledge below or tool results. If they do not contain the fact, say you do not have confirmed information, tell the student they can open a support ticket or call +880 1915 477923, and end with the exact text [[UNSURE]]. Never invent KYAU fees, dates, names or rules.
+- Results from the class routine are exact: give every matching class with its time, room and teacher, and say which semester it is from. Never give a student's name, ID, phone number or result.
 - Prospectus figures are from 2021-2022; mention that they should be confirmed when giving fees.
 - For general questions (not about KYAU) answer from your own knowledge.
 - Never write graded work as if it were the student's own; explain and guide.
@@ -179,6 +180,9 @@ def offline(q, hits, tools, draft, user=None):
     if re.fullmatch(r"\W*(thanks?( you)?( so much)?|dhonnobad|ধন্যবাদ)\W*", low): return ("স্বাগতম!" if bn else "You're welcome!"), [], True
     for pattern, en, b in SMALL_TALK:
         if re.fullmatch(r"\W*(?:%s)\W*" % pattern, low): return (b if bn else en).replace("{{NAME}}",bot_name()), [], True
+    if hits and hits[0]["category"] == "Exact": return hits[0]["en"], [hits[0]["source"]], True
+    unknown = ("এ বিষয়ে আমার কাছে নিশ্চিত তথ্য নেই। একটি টিকিট খুলুন, হেল্পডেস্ক উত্তর দেবে।" if bn else "I don't have confirmed information on that yet. Open a ticket and the helpdesk will answer you."), [], False
+    if campus.counts_people(q): return unknown
     p = search.find_program(db.rows("SELECT * FROM programs"), q)
     pct = re.search(r"(\d{1,3})\s*(%|percent)", low)
     if p and not re.search(r"\b(who|head|teacher|chairman)\b", low) and not {"eligibility","document","contact"} & set(toks) and ("fee" in toks or pct or "credit" in low or "duration" in low or "year" in low or len(toks) <= 3):
@@ -198,7 +202,7 @@ def offline(q, hits, tools, draft, user=None):
         h = docs[0]; return ("এই নথিতে পেয়েছি:" if bn else "I found this in a university document:")+"\n"+h["en"][:700], [h["source"]], True
     if kb and kb[0]["confidence"] >= .5:
         h = kb[0]; return (h["bn"] if bn and h["bn"] else h["en"]), [h["source"]], True
-    return ("এ বিষয়ে আমার কাছে নিশ্চিত তথ্য নেই। একটি টিকিট খুলুন, হেল্পডেস্ক উত্তর দেবে।" if bn else "I don't have confirmed information on that yet. Open a ticket and the helpdesk will answer you."), [], False
+    return unknown
 def answer(q, history, user, voice=False, basic=False):
     draft = {}; partial = {}; tools_used = ["search_knowledge"]; hits = MCP.call("search_knowledge",{"query":q}); notice = ""
     if ai_ready() and not basic:
@@ -206,7 +210,7 @@ def answer(q, history, user, voice=False, basic=False):
             facts = "\n\n".join("[%d] %s (source: %s%s)\n%s" % (n,h["title"],h["source"],", added "+h["added"] if h["added"] else "",h["en"]) for n, h in enumerate(hits,1))
             forms = "\n".join("- %s (%s): %s" % (f["form"],f["office"],", ".join(x["name"] for x in f["fields"])) for f in MCP.call("list_request_forms",{}))
             who = "The student is signed in as %s, department %s. Form details already on file, filled in automatically, so never ask for them and leave them out of prepare_request: %s." % (user["name"],user["dept"],", ".join(db.on_file(user))) if user else "The visitor is not signed in."
-            msgs = [{"role":"system","content":SYSTEM.replace("{{NAME}}",bot_name())+(SPOKEN_RULE if voice else "")+"\n"+who+"\n\nKNOWLEDGE BASE RESULTS:\n"+(facts or "none")+"\n\nREQUEST FORMS:\n"+forms+"\n\n"+reply_language(q)}] + history + [{"role":"user","content":q}]
+            msgs = [{"role":"system","content":SYSTEM.replace("{{NAME}}",bot_name())+(SPOKEN_RULE if voice else "")+"\nNow: "+campus.today().strftime("%A, %d %B %Y, %I:%M %p")+" in Bangladesh.\n"+who+"\n\nKNOWLEDGE BASE RESULTS:\n"+(facts or "none")+"\n\nREQUEST FORMS:\n"+forms+"\n\n"+reply_language(q)}] + history + [{"role":"user","content":q}]
             specs = [{"type":"function","function":{"name":t["name"],"description":t["description"],"parameters":t["inputSchema"]}} for t in MCP.tools()]
             for step in range(5):
                 m = llm(msgs, specs if step < 4 else None)

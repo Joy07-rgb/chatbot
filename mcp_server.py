@@ -3,7 +3,7 @@
   python3 mcp_server.py --role staff     adds ticket management (used by Claude Desktop)
 """
 import json, sys, time
-import db, documents, search
+import campus, db, documents, search
 ROLE = "staff" if "staff" in sys.argv else "student"
 CLIENT = "unknown"
 CAVEAT = "Figures are from the 2021-2022 prospectus, which does not say if the amount covers the whole programme. Confirm with the accounts office."
@@ -12,7 +12,8 @@ def T(d, **k): return dict({"type":"string","description":d}, **k)
 def search_knowledge(query):
     kb = search.search(db.rows("SELECT * FROM kb"), query); docs = search.search(documents.entries(), query)
     for d in docs: d["title"] = d["source"]
-    return [{k:e.get(k,"") for k in ("title","category","en","bn","source","added","score","confidence")} for e in kb + docs]
+    exact = campus.lookup(query)
+    return ([exact] if exact else []) + [{k:e.get(k,"") for k in ("title","category","en","bn","source","added","score","confidence")} for e in kb + docs]
 def list_request_forms():
     return [{"form":s["name"],"office":s["office"],"fields":db.fields(s)} for s in db.rows("SELECT * FROM services ORDER BY id")]
 def prepare_request(form, details):
@@ -54,7 +55,7 @@ def helpdesk_stats():
             "questions_asked":db.one("SELECT count(*) n FROM chats WHERE role='user'")["n"],
             "unanswered":db.rows("SELECT question,times FROM unanswered ORDER BY times DESC LIMIT 10")}
 TOOLS = [ # function, staff only, description, input schema
- (search_knowledge,0,"Search the university knowledge base (admission, fees, waivers, hostel, library, contacts). Works in English and Bangla.",S(query=T("The question or key words"))),
+ (search_knowledge,0,"Search the university knowledge base (admission, fees, waivers, hostel, library, contacts, and for the CSE department: class routine by batch, teacher, course or day, teachers, courses, exams and student numbers). Works in English and Bangla.",S(query=T("The question or key words"))),
  (get_program,0,"Credits, duration and tuition for one degree programme.",S(name=T("Programme name or code, such as CSE or BBA"))),
  (calculate_fee,0,"Tuition after a waiver percentage.",S(program=T("Programme name or code"),waiver_percent={"type":"number","description":"0 to 100","optional":1})),
  (create_ticket,0,"Open a support ticket for a human to answer. Use only when the student asks for it and has given the details.",S(name=T("Full name"),email=T("Email"),subject=T("Short subject"),message=T("The problem"),category=T("Category",enum=db.CATEGORIES,optional=1),student_id=T("Student ID",optional=1))),

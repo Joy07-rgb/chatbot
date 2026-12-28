@@ -72,6 +72,7 @@ MCP roles: the website gets 7 student tools. Claude Desktop gets 13 tools. The s
 | mcp_server.py | MCP server and its tools |
 | search.py | Knowledge search |
 | db.py, data.py | Database and starting facts |
+| campus.py, campus_data.py | CSE class routine, teachers, courses, exams and student numbers |
 | static/ | Web pages |
 | documents.py | Reads uploaded files |
 | accuracy.py | Accuracy test |
