@@ -2,7 +2,7 @@
 import base64, binascii, html, itertools, json, mimetypes, os, re, secrets, socket, sys, threading, time, webbrowser
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import accuracy, agent, db, documents, insights
+import accuracy, agent, db, documents, insights, search
 STATIC = os.path.join(db.HERE,"static"); FAILS = {}; ROUTES = {}; VOICES = ["Kore","Aoede","Leda","Zephyr","Puck","Charon","Orus","Sulafat"]
 class Err(Exception):
     def __init__(self, msg, code=400): super().__init__(msg); self.code = code
@@ -154,6 +154,31 @@ def a_draft(h,u,b):
         raise Err("Nothing in the knowledge base fits. Connect an AI model in Settings for full drafts.")
     try: return {"text":agent.llm([{"role":"system","content":"Draft a short, kind plain-text reply from the KYAU helpdesk to this student ticket. Use only these facts for university matters and leave [blanks] for anything unknown:\n"+"\n".join(x["en"] for x in hits)},{"role":"user","content":"%s: %s\n%s" % (t["name"],t["subject"],t["body"])}])["content"].strip()}
     except RuntimeError as e: raise Err("AI is unavailable: %s" % e, 502)
+@route("admin/learn","staff")
+def a_learn(h,u,b):
+    """After a ticket reply: prepare a general answer without personal details. Only what staff then approve is saved for everyone."""
+    if b.get("save"):
+        s = {k:str(b["save"].get(k,"") or "").strip() for k in ("title","en","bn")}; src = "Helpdesk answer, "+time.strftime("%d %b %Y")
+        if not s["title"] or not s["en"]: raise Err("A question and an English answer are needed.")
+        old = db.one("SELECT id FROM kb WHERE lower(title)=lower(?) AND category='Helpdesk'", s["title"])
+        if old: db.run("UPDATE kb SET en=?,bn=?,source=?,updated=? WHERE id=?", s["en"], s["bn"], src, time.time(), old["id"])
+        else: db.run("INSERT INTO kb(category,title,keywords,en,bn,source,updated) VALUES('Helpdesk',?,'',?,?,?,?)", s["title"], s["en"], s["bn"], src, time.time())
+        known = set(search.tokens(s["title"]))
+        for x in db.rows("SELECT id,question FROM unanswered"):
+            w = set(search.tokens(x["question"]))
+            if w and w <= known: db.run("DELETE FROM unanswered WHERE id=?", x["id"])
+        return {"ok":True}
+    t = db.ticket(str(b.get("ref","")),True)
+    if not t: raise Err("No such ticket.",404)
+    q, a = t["subject"], str(b.get("text",""))[:4000]
+    for w in sorted({t["name"],*[p for p in t["name"].split() if len(p) > 2]},key=len,reverse=True): a = re.sub(r"\b%s\b" % re.escape(w),"",a,flags=re.I)
+    a = re.sub(r"^\s*(?:hello|hi|dear|assalamu alaikum)\b[^\n,.!]{0,40}[,.!]?\s*","",a,flags=re.I); a = re.sub(r"\n+[^\n]{0,40}KYAU Helpdesk\s*$","",a).strip()
+    if agent.ai_ready():
+        try:
+            m = agent.llm([{"role":"system","content":'A student asked the KYAU helpdesk something and staff replied. Turn it into one general question and answer that any student can use. Use only what the staff reply says, add nothing, and remove every name, ID, phone number, email and personal detail of the student. Reply with only JSON: {"question":"short question in English","en":"answer in English","bn":"the same answer in simple Bangla"}'},{"role":"user","content":"Subject: %s\nStudent: %s\nStaff reply: %s" % (t["subject"],t["body"],a)}])["content"]
+            j = json.loads(re.search(r"\{.*\}",m,re.S)[0]); return {"title":str(j["question"])[:160],"en":str(j["en"]),"bn":str(j.get("bn") or "")}
+        except (RuntimeError,ValueError,TypeError,KeyError): pass # without the AI, staff edit their own words
+    return {"title":q,"en":a,"bn":""}
 @route("admin/contacts","staff")
 def a_contacts(h,u,b):
     if b.get("email"):

@@ -36,6 +36,15 @@ class Client:
 C = "c"*32
 class Tests(unittest.TestCase):
     def setUp(self): db.set_setting("ai_provider","off")
+    def test_learn_from_ticket(self):
+        import app
+        r = app.ROUTES if hasattr(app,"ROUTES") else app.R; f = r["admin/learn"]; f = f if callable(f) else next(x for x in f if callable(x)); staff = {"name":"Staff","role":"staff"}
+        ref = db.create_ticket("Rafi Hasan","rafi@example.com","Other","Gym opening time","When does the gym open?"); ref = ref if isinstance(ref,str) else ref["ref"]
+        s = f(None,staff,{"ref":ref,"text":"Hello Rafi Hasan,\n\nThe gymnasium opens at 4 PM every day.\n\nUttor, KYAU Helpdesk"})
+        self.assertEqual(s["en"],"The gymnasium opens at 4 PM every day."); self.assertFalse(agent.answer("When does the gym open?",[],None)["sure"])
+        f(None,staff,{"save":s}); self.assertIn("4 PM",agent.answer("When does the gym open?",[],None)["text"])
+        f(None,staff,{"save":dict(s,en="The gymnasium opens at 5 PM.")}); self.assertEqual(db.one("SELECT count(*) n FROM kb WHERE category='Helpdesk'")["n"],1)
+        self.assertIn("5 PM",agent.answer("gym opening time",[],None)["text"]); db.run("DELETE FROM kb WHERE category='Helpdesk'")
     def test_campus_data(self):
         import campus
         self.assertEqual([db.one("SELECT count(*) n FROM "+t)["n"] for t in ("teachers","batches","routine","courses","exams")],[23,8,143,71,41])
