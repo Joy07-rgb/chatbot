@@ -18,6 +18,8 @@ class FakeAI(BaseHTTPRequestHandler):
         if last["role"]=="user" and "waiver" in last["content"]: m = {"role":"assistant","content":None,"tool_calls":[{"id":"1","type":"function","function":{"name":"calculate_fee","arguments":'{"program":"CSE","waiver_percent":20}'}}]}
         elif last["role"]=="tool": m = {"role":"assistant","content":"Result "+last["content"]}
         elif "transcript" in last["content"]: m = {"role":"assistant","content":None,"tool_calls":[{"id":"1","type":"function","function":{"name":"prepare_request","arguments":json.dumps({"form":"Academic transcript","details":[{"field":x,"value":"v"} for x in ("Programme","Last semester completed","Number of copies","Purpose","Phone number")]})}}]}
+        elif "citemark" in last["content"]: m = {"role":"assistant","content":"Fee is 5 [[1]]. Hall is near [[1]। Grid [[1, 2], [3, 4]] [[USED: 1]]"}
+        elif "my testimonial" in last["content"]: m = {"role":"assistant","content":"What is the purpose?"}
         elif "shuttle" in last["content"]: m = {"role":"assistant","content":"At 7. [[USED: %s]]" % __import__("re").search(r"\[(\d+)\] bus.txt",b["messages"][0]["content"])[1]}
         else: m = {"role":"assistant","content":"No idea [[UNSURE]]" if "bus" in last["content"] else "Generated answer"}
         r = json.dumps({"choices":[{"message":m}]}).encode(); self.send_response(200); self.end_headers(); self.wfile.write(r)
@@ -92,6 +94,9 @@ class Tests(unittest.TestCase):
         ref = s("request/submit",id=d["id"],conv=cv,details=full)["ref"]; self.assertIn("already",s("request/submit",id=d["id"],conv=cv,details=full)["error"])
         t = a("admin/ticket",ref=ref); self.assertEqual((t["office"],t["email"]),("Exam office","q@x.com")); self.assertIn("Purpose: x",t["body"])
         self.ai(); self.assertEqual(agent.answer("transcript please",[],None)["draft"],{}); r = agent.answer("transcript v",[],None); self.assertEqual((r["draft"]["missing"],r["draft"]["fields"][0]["value"]),([],"v"))
+        self.assertEqual(agent.answer("citemark cse fee",[],None)["text"],"Fee is 5. Hall is near। Grid [[1, 2], [3, 4]]")
+        r = agent.answer("I need my testimonial",[],None); self.assertEqual((r["mode"],r["draft"]["form"]),("ai","Testimonial or character certificate")); self.assertTrue(r["draft"]["missing"]); self.assertIn("press Submit",r["text"])
+        self.assertEqual(agent.answer("I need my testimonial",[],None,voice=True)["draft"],{})
         self.assertTrue(agent.was_said("2","two copies please")); self.assertTrue(agent.was_said("Job application","for a job application")); self.assertFalse(agent.was_said("Higher study","I need my transcript")); self.assertFalse(agent.was_said("1 copy","I need my transcript"))
     def test_details_on_file(self):
         u = db.one("SELECT * FROM users WHERE student_id='demo'"); d = agent.answer("I need my transcript",[],u)["draft"]
